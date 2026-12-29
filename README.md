@@ -1,10 +1,9 @@
-```html
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SatTrace — Hybrid Satellite & AI Feature Extractor</title>
+  <title>SatTrace — Hybrid Satellite &amp; AI Feature Extractor</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -22,7 +21,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
 
   <style>
-    /* Explicit full-viewport map sizing */
     html, body {
       margin: 0;
       padding: 0;
@@ -44,26 +42,31 @@
       background: #0f172a;
     }
 
-    /* Clean glassmorphism styling */
+    /* Prevent Tailwind preflight from breaking Leaflet tiles */
+    .leaflet-container img,
+    .leaflet-tile-pane img {
+      max-width: none !important;
+      max-height: none !important;
+    }
+
     .glass {
-      background: rgba(15, 23, 42, 0.86);
+      background: rgba(15, 23, 42, 0.88);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(148, 163, 184, 0.22);
+      border: 1px solid rgba(148, 163, 184, 0.24);
       box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
     }
 
-    /* Customize Leaflet controls */
     .leaflet-control-zoom {
       border: none !important;
       margin-right: 12px !important;
-      margin-bottom: 108px !important;
+      margin-bottom: 112px !important;
       box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45) !important;
       border-radius: 14px !important;
       overflow: hidden;
     }
     .leaflet-control-zoom a {
-      background: rgba(15, 23, 42, 0.9) !important;
+      background: rgba(15, 23, 42, 0.92) !important;
       color: #f8fafc !important;
       border: 1px solid rgba(148, 163, 184, 0.22) !important;
       width: 38px !important;
@@ -86,28 +89,16 @@
       color: #38bdf8 !important;
     }
 
-    /* Custom scrollbar for drawer */
-    .custom-scroll::-webkit-scrollbar {
-      width: 5px;
-    }
-    .custom-scroll::-webkit-scrollbar-track {
-      background: transparent;
-    }
+    .custom-scroll::-webkit-scrollbar { width: 5px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
     .custom-scroll::-webkit-scrollbar-thumb {
       background: rgba(148, 163, 184, 0.35);
       border-radius: 9999px;
     }
 
-    /* Hide dock scrollbar on narrow phones */
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-    /* Edit vertex & midpoint markers */
     .vertex-handle {
       width: 14px;
       height: 14px;
@@ -117,14 +108,10 @@
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
       cursor: grab;
     }
-    .vertex-handle:active {
-      cursor: grabbing;
-      transform: scale(1.2);
-    }
     .midpoint-handle {
       width: 16px;
       height: 16px;
-      background: rgba(14, 165, 233, 0.85);
+      background: rgba(14, 165, 233, 0.9);
       color: #fff;
       border: 1.5px solid #fff;
       border-radius: 9999px;
@@ -141,16 +128,16 @@
 </head>
 <body class="text-slate-100">
 
-  <!-- Visible top red error banner -->
+  <!-- Error Banner -->
   <div id="errorBanner" class="hidden fixed top-0 left-0 right-0 z-[2000] bg-red-600/95 text-white px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-between shadow-lg">
     <span id="errorBannerText" class="pr-3 break-words">An unexpected error occurred.</span>
     <button id="errorBannerClose" class="bg-red-800/80 hover:bg-red-900 rounded-lg px-2.5 py-1 text-xs font-semibold shrink-0">Dismiss</button>
   </div>
 
-  <!-- Full-viewport Leaflet map -->
+  <!-- Full-viewport Map -->
   <div id="map"></div>
 
-  <!-- Top Left: Tools & Features Drawer Toggle -->
+  <!-- Top Left: Drawer Toggle -->
   <button id="drawerToggleBtn" class="glass fixed top-3 left-3 z-[500] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-100 flex items-center gap-2 active:scale-95 transition">
     <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
       <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
@@ -159,14 +146,14 @@
     <span id="featureCountBadge" class="bg-sky-500 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">0</span>
   </button>
 
-  <!-- Top Right: Base Layer Switcher (Hybrid | Satellite | Street) -->
+  <!-- Top Right: Base Layer Switcher -->
   <div id="baseSwitcher" class="glass fixed top-3 right-3 z-[500] rounded-2xl p-1 flex items-center gap-0.5 text-[11px] sm:text-xs font-semibold">
     <button data-base="hybrid" class="base-btn px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-500 text-white transition">Hybrid</button>
     <button data-base="satellite" class="base-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-300 hover:text-white transition">Satellite</button>
     <button data-base="street" class="base-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-300 hover:text-white transition">Street</button>
   </div>
 
-  <!-- Collapsible Tools & Features Drawer -->
+  <!-- Collapsible Drawer -->
   <aside id="drawer" class="glass fixed top-0 left-0 bottom-0 w-[86vw] max-w-[340px] z-[900] -translate-x-full transition-transform duration-200 ease-out flex flex-col">
     <div class="p-4 border-b border-slate-700/60 flex items-center justify-between">
       <div>
@@ -180,7 +167,7 @@
       </button>
     </div>
 
-    <!-- Nominatim Search -->
+    <!-- Search -->
     <div class="p-3 border-b border-slate-700/60">
       <form id="searchForm" class="flex gap-1.5">
         <input id="searchInput" type="text" placeholder="Search place or lat, lng..." class="flex-1 bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-500" />
@@ -189,7 +176,7 @@
       <div id="searchResults" class="hidden mt-2 max-h-40 overflow-y-auto custom-scroll space-y-1"></div>
     </div>
 
-    <!-- Road Quick Settings inside drawer -->
+    <!-- Road Quick Settings -->
     <div class="p-3 border-b border-slate-700/60 space-y-2.5 text-xs">
       <div class="flex items-center justify-between">
         <span class="font-semibold text-slate-300">Road Display</span>
@@ -204,11 +191,11 @@
           <input id="drawerAutoJoinChk" type="checkbox" checked class="accent-sky-500 w-3.5 h-3.5 rounded" />
           <span>Auto-Join &amp; Intersect</span>
         </label>
-        <button id="drawerJoinBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2.5 py-1 text-[11px] font-semibold transition">🔗 Join &amp; Intersect</button>
+        <button id="drawerJoinBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2.5 py-1 text-[11px] font-semibold transition">Join &amp; Intersect</button>
       </div>
     </div>
 
-    <!-- Feature Manager List -->
+    <!-- Feature Manager -->
     <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2">
       <div class="flex items-center justify-between mb-1">
         <span class="text-xs font-semibold text-slate-300">Extracted Features</span>
@@ -220,7 +207,7 @@
     </div>
 
     <!-- Exports -->
-    <div class="p-3 border-t border-slate-700/60 space-y-2">
+    <div class="p-3 border-t border-slate-700/60">
       <div class="grid grid-cols-3 gap-1.5">
         <button id="exportGeoJsonBtn" class="bg-sky-600 hover:bg-sky-500 text-white rounded-xl py-2 text-[11px] font-semibold transition">GeoJSON</button>
         <button id="exportKmlBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl py-2 text-[11px] font-semibold transition">KML</button>
@@ -229,7 +216,7 @@
     </div>
   </aside>
 
-  <!-- Sub-Bar: Road / Curve Draw Controls (contextual above dock) -->
+  <!-- Road / Curve Sub-Bar -->
   <div id="roadSubBar" class="hidden glass fixed bottom-[114px] left-1/2 -translate-x-1/2 z-[520] rounded-2xl px-2.5 py-2 flex flex-wrap items-center justify-center gap-2 max-w-[94vw] text-[11px] font-semibold">
     <div class="flex bg-slate-900/90 rounded-xl p-0.5 border border-slate-700/70">
       <button data-road-mode="centerline" class="road-mode-btn px-2 py-1 rounded-lg transition">Centerline</button>
@@ -248,7 +235,6 @@
       <button id="widthPlusBtn" class="px-2 py-1 text-slate-200 hover:text-white active:scale-95">+1m</button>
     </div>
 
-    <!-- Curve Draw Specific Controls -->
     <div id="curveControls" class="hidden flex items-center gap-1.5">
       <label class="flex items-center gap-1 px-1.5 text-cyan-300 cursor-pointer">
         <input id="curveSmoothChk" type="checkbox" checked class="accent-cyan-400 w-3.5 h-3.5 rounded" />
@@ -260,7 +246,7 @@
     </div>
   </div>
 
-  <!-- Context-Aware Floating Quick-Edit Bar (when a feature is selected) -->
+  <!-- Floating Quick-Edit Bar -->
   <div id="quickEditBar" class="hidden glass fixed bottom-[70px] left-1/2 -translate-x-1/2 z-[530] rounded-2xl px-2 py-1.5 flex items-center gap-1.5 text-[11px] font-semibold">
     <button id="qeMinusBtn" class="px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 transition">−1m</button>
     <span id="qeSizeLabel" class="px-1.5 text-sky-300 hidden">7m</span>
@@ -269,7 +255,7 @@
     <button id="qeDeleteBtn" class="px-2.5 py-1 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white transition">Delete</button>
   </div>
 
-  <!-- Bottom Dock: 5 Tools -->
+  <!-- Bottom Dock -->
   <nav id="bottomDock" class="glass fixed bottom-3 left-1/2 -translate-x-1/2 z-[540] rounded-2xl p-1.5 flex items-center gap-1 max-w-[96vw] overflow-x-auto no-scrollbar text-[11px] sm:text-xs font-semibold">
     <button data-tool="ai_trace" class="tool-btn px-3 py-2 rounded-xl bg-sky-500 text-white whitespace-nowrap transition active:scale-95">✨ AI Trace</button>
     <button data-tool="road" class="tool-btn px-3 py-2 rounded-xl text-slate-300 hover:text-white whitespace-nowrap transition active:scale-95">🛣️ Road</button>
@@ -278,7 +264,7 @@
     <button data-tool="edit" class="tool-btn px-3 py-2 rounded-xl text-slate-300 hover:text-white whitespace-nowrap transition active:scale-95">✏️ Edit Corners</button>
   </nav>
 
-  <!-- Bottom-Left Live Coordinate & Zoom Pill -->
+  <!-- Live Coordinate Pill -->
   <div id="coordPill" class="glass fixed bottom-2 left-2 z-[450] rounded-xl px-2.5 py-1 text-[10px] font-mono text-slate-300 hidden sm:block pointer-events-none">
     17.38241, 78.48380 | Z 18
   </div>
@@ -289,12 +275,10 @@
     <span id="statusText">Ready</span>
   </div>
 
-  <!-- Single enclosed script tag at bottom of body -->
   <script>
   (function () {
     'use strict';
 
-    /* ==================== CONSTANTS ==================== */
     const DEFAULT_CENTER = [17.38241, 78.4838];
     const DEFAULT_ZOOM = 18;
     const TILE_SIZE = 256;
@@ -304,9 +288,8 @@
     const CURVE_SNAP_RADIUS_M = 18;
     const OVERLAP_DEDUP_M = 7.5;
     const GEMINI_MODEL = 'gemini-3-flash-preview';
-    const apiKey = ''; // Runtime-provided API key
+    const apiKey = '';
 
-    /* ==================== STRICT FINITE / NAN GUARDS ==================== */
     function isFiniteNum(v) {
       return typeof v === 'number' && Number.isFinite(v);
     }
@@ -321,9 +304,7 @@
       const out = [];
       for (let i = 0; i < arr.length; i++) {
         const p = arr[i];
-        if (isValidLatLngPair(p)) {
-          out.push([Number(p[0]), Number(p[1])]);
-        }
+        if (isValidLatLngPair(p)) out.push([Number(p[0]), Number(p[1])]);
       }
       return out;
     }
@@ -371,8 +352,7 @@
     }
 
     function angleDiffDeg(a, b) {
-      let d = Math.abs(((a - b + 540) % 360) - 180);
-      return d;
+      return Math.abs(((a - b + 540) % 360) - 180);
     }
 
     function dedupeConsecutiveLatLngs(pts, minMeters = 0.4) {
@@ -387,7 +367,6 @@
       return out;
     }
 
-    /* ==================== WEB MERCATOR PROJECTION ==================== */
     function latLngToWorldPixel(lat, lng, zoom) {
       const scale = TILE_SIZE * Math.pow(2, zoom);
       const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
@@ -407,18 +386,17 @@
       return [Math.max(-85.05, Math.min(85.05, lat)), Math.max(-180, Math.min(180, lng))];
     }
 
-    /* ==================== STATE ==================== */
     const state = {
       map: null,
       baseLayers: {},
       activeBase: 'hybrid',
-      activeTool: 'ai_trace', // ai_trace | road | curve_draw | box | edit
-      roadMode: 'both',       // centerline | edges | both
+      activeTool: 'ai_trace',
+      roadMode: 'both',
       autoJoin: true,
       defaultRoadWidth: 7,
       curveSmooth: true,
       features: [],
-      junctionNodes: [],      // [[lat, lng], ...]
+      junctionNodes: [],
       selectedId: null,
       featureLayerGroup: null,
       junctionLayerGroup: null,
@@ -431,7 +409,6 @@
       nextId: 1
     };
 
-    /* ==================== ERROR & TOAST UI ==================== */
     function showError(msg) {
       const banner = document.getElementById('errorBanner');
       const text = document.getElementById('errorBannerText');
@@ -443,4 +420,27 @@
     }
 
     let toastTimer = null;
-    fun
+    function showToast(msg, color = 'sky', duration = 2600) {
+      const el = document.getElementById('statusToast');
+      const txt = document.getElementById('statusText');
+      const dot = document.getElementById('statusDot');
+      if (!el || !txt || !dot) return;
+      txt.textContent = msg;
+      dot.className = 'w-2 h-2 rounded-full ' + (
+        color === 'emerald' ? 'bg-emerald-400' :
+        color === 'amber' ? 'bg-amber-400' :
+        color === 'rose' ? 'bg-rose-400' : 'bg-sky-400'
+      );
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      if (duration > 0) {
+        toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+      }
+    }
+
+    function tileUrlFor(provider, z, x, y) {
+      if (provider === 'esri') {
+        return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+      }
+      if (provider === 'esricb') {
+        return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/
