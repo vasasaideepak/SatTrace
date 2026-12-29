@@ -1,0 +1,2037 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SatTrace — Hybrid Satellite & AI Feature Extractor</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet.js -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Turf.js -->
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
+
+  <style>
+    /* Explicit full-viewport map sizing */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b1120;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      background: #0f172a;
+    }
+
+    /* Clean glassmorphism styling */
+    .glass {
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Customize Leaflet controls */
+    .leaflet-control-zoom {
+      border: none !important;
+      margin-right: 12px !important;
+      margin-bottom: 108px !important;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45) !important;
+      border-radius: 14px !important;
+      overflow: hidden;
+    }
+    .leaflet-control-zoom a {
+      background: rgba(15, 23, 42, 0.9) !important;
+      color: #f8fafc !important;
+      border: 1px solid rgba(148, 163, 184, 0.22) !important;
+      width: 38px !important;
+      height: 38px !important;
+      line-height: 36px !important;
+      font-size: 18px !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background: rgba(30, 41, 59, 0.98) !important;
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(15, 23, 42, 0.72) !important;
+      color: #94a3b8 !important;
+      font-size: 10px !important;
+      border-top-left-radius: 8px;
+      padding: 2px 6px !important;
+    }
+    .leaflet-control-attribution a {
+      color: #38bdf8 !important;
+    }
+
+    /* Custom scrollbar for drawer */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+
+    /* Hide dock scrollbar on narrow phones */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Edit vertex & midpoint markers */
+    .vertex-handle {
+      width: 14px;
+      height: 14px;
+      background: #ffffff;
+      border: 2.5px solid #0284c7;
+      border-radius: 9999px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+      cursor: grab;
+    }
+    .vertex-handle:active {
+      cursor: grabbing;
+      transform: scale(1.2);
+    }
+    .midpoint-handle {
+      width: 16px;
+      height: 16px;
+      background: rgba(14, 165, 233, 0.85);
+      color: #fff;
+      border: 1.5px solid #fff;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="text-slate-100">
+
+  <!-- Visible top red error banner -->
+  <div id="errorBanner" class="hidden fixed top-0 left-0 right-0 z-[2000] bg-red-600/95 text-white px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-between shadow-lg">
+    <span id="errorBannerText" class="pr-3 break-words">An unexpected error occurred.</span>
+    <button id="errorBannerClose" class="bg-red-800/80 hover:bg-red-900 rounded-lg px-2.5 py-1 text-xs font-semibold shrink-0">Dismiss</button>
+  </div>
+
+  <!-- Full-viewport Leaflet map -->
+  <div id="map"></div>
+
+  <!-- Top Left: Tools & Features Drawer Toggle -->
+  <button id="drawerToggleBtn" class="glass fixed top-3 left-3 z-[500] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-100 flex items-center gap-2 active:scale-95 transition">
+    <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+    <span>Tools &amp; Features</span>
+    <span id="featureCountBadge" class="bg-sky-500 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">0</span>
+  </button>
+
+  <!-- Top Right: Base Layer Switcher (Hybrid | Satellite | Street) -->
+  <div id="baseSwitcher" class="glass fixed top-3 right-3 z-[500] rounded-2xl p-1 flex items-center gap-0.5 text-[11px] sm:text-xs font-semibold">
+    <button data-base="hybrid" class="base-btn px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-500 text-white transition">Hybrid</button>
+    <button data-base="satellite" class="base-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-300 hover:text-white transition">Satellite</button>
+    <button data-base="street" class="base-btn px-2.5 sm:px-3 py-1.5 rounded-xl text-slate-300 hover:text-white transition">Street</button>
+  </div>
+
+  <!-- Collapsible Tools & Features Drawer -->
+  <aside id="drawer" class="glass fixed top-0 left-0 bottom-0 w-[86vw] max-w-[340px] z-[900] -translate-x-full transition-transform duration-200 ease-out flex flex-col">
+    <div class="p-4 border-b border-slate-700/60 flex items-center justify-between">
+      <div>
+        <h1 class="text-base font-bold text-white tracking-tight">SatTrace</h1>
+        <p class="text-[11px] text-slate-400">Hybrid Satellite &amp; AI Feature Extractor</p>
+      </div>
+      <button id="drawerCloseBtn" class="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition" aria-label="Close drawer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Nominatim Search -->
+    <div class="p-3 border-b border-slate-700/60">
+      <form id="searchForm" class="flex gap-1.5">
+        <input id="searchInput" type="text" placeholder="Search place or lat, lng..." class="flex-1 bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-500" />
+        <button type="submit" class="bg-sky-500 hover:bg-sky-400 text-white rounded-xl px-3 py-2 text-xs font-semibold transition shrink-0">Go</button>
+      </form>
+      <div id="searchResults" class="hidden mt-2 max-h-40 overflow-y-auto custom-scroll space-y-1"></div>
+    </div>
+
+    <!-- Road Quick Settings inside drawer -->
+    <div class="p-3 border-b border-slate-700/60 space-y-2.5 text-xs">
+      <div class="flex items-center justify-between">
+        <span class="font-semibold text-slate-300">Road Display</span>
+        <div class="flex bg-slate-900/90 rounded-lg p-0.5 border border-slate-700/70">
+          <button data-road-mode="centerline" class="road-mode-btn px-2 py-1 rounded-md text-[10px] font-semibold transition">Center</button>
+          <button data-road-mode="edges" class="road-mode-btn px-2 py-1 rounded-md text-[10px] font-semibold transition">Edges</button>
+          <button data-road-mode="both" class="road-mode-btn px-2 py-1 rounded-md text-[10px] font-semibold bg-sky-500 text-white transition">Both</button>
+        </div>
+      </div>
+      <div class="flex items-center justify-between">
+        <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+          <input id="drawerAutoJoinChk" type="checkbox" checked class="accent-sky-500 w-3.5 h-3.5 rounded" />
+          <span>Auto-Join &amp; Intersect</span>
+        </label>
+        <button id="drawerJoinBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2.5 py-1 text-[11px] font-semibold transition">🔗 Join &amp; Intersect</button>
+      </div>
+    </div>
+
+    <!-- Feature Manager List -->
+    <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2">
+      <div class="flex items-center justify-between mb-1">
+        <span class="text-xs font-semibold text-slate-300">Extracted Features</span>
+        <button id="clearAllBtn" class="text-[11px] font-semibold text-rose-400 hover:text-rose-300 transition">Clear All</button>
+      </div>
+      <div id="featureList" class="space-y-2">
+        <div class="text-center text-xs text-slate-500 py-8">No features yet.<br />Tap on the map to trace a building or road.</div>
+      </div>
+    </div>
+
+    <!-- Exports -->
+    <div class="p-3 border-t border-slate-700/60 space-y-2">
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="exportGeoJsonBtn" class="bg-sky-600 hover:bg-sky-500 text-white rounded-xl py-2 text-[11px] font-semibold transition">GeoJSON</button>
+        <button id="exportKmlBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl py-2 text-[11px] font-semibold transition">KML</button>
+        <button id="copyJsonBtn" class="bg-slate-700 hover:bg-slate-600 text-white rounded-xl py-2 text-[11px] font-semibold transition">Copy JSON</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Sub-Bar: Road / Curve Draw Controls (contextual above dock) -->
+  <div id="roadSubBar" class="hidden glass fixed bottom-[114px] left-1/2 -translate-x-1/2 z-[520] rounded-2xl px-2.5 py-2 flex flex-wrap items-center justify-center gap-2 max-w-[94vw] text-[11px] font-semibold">
+    <div class="flex bg-slate-900/90 rounded-xl p-0.5 border border-slate-700/70">
+      <button data-road-mode="centerline" class="road-mode-btn px-2 py-1 rounded-lg transition">Centerline</button>
+      <button data-road-mode="edges" class="road-mode-btn px-2 py-1 rounded-lg transition">Edges</button>
+      <button data-road-mode="both" class="road-mode-btn px-2 py-1 rounded-lg bg-sky-500 text-white transition">Both</button>
+    </div>
+
+    <label class="flex items-center gap-1.5 px-1.5 text-slate-200 cursor-pointer">
+      <input id="subAutoJoinChk" type="checkbox" checked class="accent-emerald-500 w-3.5 h-3.5 rounded" />
+      <span>Auto-Join</span>
+    </label>
+
+    <div class="flex items-center bg-slate-900/90 rounded-xl p-0.5 border border-slate-700/70">
+      <button id="widthMinusBtn" class="px-2 py-1 text-slate-200 hover:text-white active:scale-95">−1m</button>
+      <span id="widthDisplay" class="px-2 text-amber-300 font-bold min-w-[38px] text-center">7m</span>
+      <button id="widthPlusBtn" class="px-2 py-1 text-slate-200 hover:text-white active:scale-95">+1m</button>
+    </div>
+
+    <!-- Curve Draw Specific Controls -->
+    <div id="curveControls" class="hidden flex items-center gap-1.5">
+      <label class="flex items-center gap-1 px-1.5 text-cyan-300 cursor-pointer">
+        <input id="curveSmoothChk" type="checkbox" checked class="accent-cyan-400 w-3.5 h-3.5 rounded" />
+        <span>Smooth</span>
+      </label>
+      <button id="curveUndoBtn" class="bg-slate-700 hover:bg-slate-600 text-white px-2.5 py-1 rounded-xl transition">Undo Pt</button>
+      <button id="curveFinishBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-xl transition">Finish</button>
+      <button id="curveCancelBtn" class="bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1 rounded-xl transition">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Context-Aware Floating Quick-Edit Bar (when a feature is selected) -->
+  <div id="quickEditBar" class="hidden glass fixed bottom-[70px] left-1/2 -translate-x-1/2 z-[530] rounded-2xl px-2 py-1.5 flex items-center gap-1.5 text-[11px] font-semibold">
+    <button id="qeMinusBtn" class="px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 transition">−1m</button>
+    <span id="qeSizeLabel" class="px-1.5 text-sky-300 hidden">7m</span>
+    <button id="qePlusBtn" class="px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 transition">+1m</button>
+    <button id="qeJoinBtn" class="hidden px-2.5 py-1 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white transition">Join &amp; Intersect</button>
+    <button id="qeDeleteBtn" class="px-2.5 py-1 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white transition">Delete</button>
+  </div>
+
+  <!-- Bottom Dock: 5 Tools -->
+  <nav id="bottomDock" class="glass fixed bottom-3 left-1/2 -translate-x-1/2 z-[540] rounded-2xl p-1.5 flex items-center gap-1 max-w-[96vw] overflow-x-auto no-scrollbar text-[11px] sm:text-xs font-semibold">
+    <button data-tool="ai_trace" class="tool-btn px-3 py-2 rounded-xl bg-sky-500 text-white whitespace-nowrap transition active:scale-95">✨ AI Trace</button>
+    <button data-tool="road" class="tool-btn px-3 py-2 rounded-xl text-slate-300 hover:text-white whitespace-nowrap transition active:scale-95">🛣️ Road</button>
+    <button data-tool="curve_draw" class="tool-btn px-3 py-2 rounded-xl text-slate-300 hover:text-white whitespace-nowrap transition active:scale-95">〰️ Curve Draw</button>
+    <button data-tool="box" class="tool-btn px-3 py-2 rounded-xl text-slate-300 hover:text-white whitespace-nowrap transition active:scale-95">📐 3-Click Box</button>
+    <button data-tool="edit" class="tool-btn px-3 py-2 rounded-xl text-slate-300 hover:text-white whitespace-nowrap transition active:scale-95">✏️ Edit Corners</button>
+  </nav>
+
+  <!-- Bottom-Left Live Coordinate & Zoom Pill -->
+  <div id="coordPill" class="glass fixed bottom-2 left-2 z-[450] rounded-xl px-2.5 py-1 text-[10px] font-mono text-slate-300 hidden sm:block pointer-events-none">
+    17.38241, 78.48380 | Z 18
+  </div>
+
+  <!-- Status Toast -->
+  <div id="statusToast" class="hidden glass fixed top-16 left-1/2 -translate-x-1/2 z-[800] rounded-full px-4 py-2 text-xs font-medium text-white flex items-center gap-2 pointer-events-none shadow-xl">
+    <span id="statusDot" class="w-2 h-2 rounded-full bg-sky-400"></span>
+    <span id="statusText">Ready</span>
+  </div>
+
+  <!-- Single enclosed script tag at bottom of body -->
+  <script>
+  (function () {
+    'use strict';
+
+    /* ==================== CONSTANTS ==================== */
+    const DEFAULT_CENTER = [17.38241, 78.4838];
+    const DEFAULT_ZOOM = 18;
+    const TILE_SIZE = 256;
+    const AI_CROP_SIZE = 512;
+    const ROAD_SNAP_RADIUS_M = 28;
+    const ROAD_ALIGN_ANGLE_DEG = 55;
+    const CURVE_SNAP_RADIUS_M = 18;
+    const OVERLAP_DEDUP_M = 7.5;
+    const GEMINI_MODEL = 'gemini-3-flash-preview';
+    const apiKey = ''; // Runtime-provided API key
+
+    /* ==================== STRICT FINITE / NAN GUARDS ==================== */
+    function isFiniteNum(v) {
+      return typeof v === 'number' && Number.isFinite(v);
+    }
+
+    function isValidLatLngPair(p) {
+      return Array.isArray(p) && p.length >= 2 && isFiniteNum(p[0]) && isFiniteNum(p[1]) &&
+        p[0] >= -90 && p[0] <= 90 && p[1] >= -180 && p[1] <= 180;
+    }
+
+    function sanitizeLatLngArray(arr) {
+      if (!Array.isArray(arr)) return [];
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const p = arr[i];
+        if (isValidLatLngPair(p)) {
+          out.push([Number(p[0]), Number(p[1])]);
+        }
+      }
+      return out;
+    }
+
+    function sanitizeLngLatCoords(arr) {
+      if (!Array.isArray(arr)) return [];
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr[i];
+        if (Array.isArray(c) && c.length >= 2 && isFiniteNum(c[0]) && isFiniteNum(c[1]) &&
+          c[1] >= -90 && c[1] <= 90 && c[0] >= -180 && c[0] <= 180) {
+          out.push([Number(c[0]), Number(c[1])]);
+        }
+      }
+      return out;
+    }
+
+    function latLngsToLngLat(latlngs) {
+      return sanitizeLatLngArray(latlngs).map(p => [p[1], p[0]]);
+    }
+
+    function lngLatToLatLngs(coords) {
+      return sanitizeLngLatCoords(coords).map(c => [c[1], c[0]]);
+    }
+
+    function safeDistanceM(a, b) {
+      if (!isValidLatLngPair(a) || !isValidLatLngPair(b)) return Infinity;
+      try {
+        const d = turf.distance(turf.point([a[1], a[0]]), turf.point([b[1], b[0]]), { units: 'meters' });
+        return isFiniteNum(d) ? d : Infinity;
+      } catch (e) {
+        return Infinity;
+      }
+    }
+
+    function safeBearing(a, b) {
+      if (!isValidLatLngPair(a) || !isValidLatLngPair(b)) return 0;
+      if (Math.abs(a[0] - b[0]) < 1e-10 && Math.abs(a[1] - b[1]) < 1e-10) return 0;
+      try {
+        const br = turf.bearing(turf.point([a[1], a[0]]), turf.point([b[1], b[0]]));
+        return isFiniteNum(br) ? br : 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    function angleDiffDeg(a, b) {
+      let d = Math.abs(((a - b + 540) % 360) - 180);
+      return d;
+    }
+
+    function dedupeConsecutiveLatLngs(pts, minMeters = 0.4) {
+      const clean = sanitizeLatLngArray(pts);
+      if (clean.length < 2) return clean;
+      const out = [clean[0]];
+      for (let i = 1; i < clean.length; i++) {
+        if (safeDistanceM(out[out.length - 1], clean[i]) >= minMeters) {
+          out.push(clean[i]);
+        }
+      }
+      return out;
+    }
+
+    /* ==================== WEB MERCATOR PROJECTION ==================== */
+    function latLngToWorldPixel(lat, lng, zoom) {
+      const scale = TILE_SIZE * Math.pow(2, zoom);
+      const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+      const sinLat = Math.sin((clampedLat * Math.PI) / 180);
+      const x = ((lng + 180) / 360) * scale;
+      const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+      return { x: isFiniteNum(x) ? x : 0, y: isFiniteNum(y) ? y : 0 };
+    }
+
+    function worldPixelToLatLng(x, y, zoom) {
+      const scale = TILE_SIZE * Math.pow(2, zoom);
+      if (!isFiniteNum(x) || !isFiniteNum(y) || scale <= 0) return [DEFAULT_CENTER[0], DEFAULT_CENTER[1]];
+      const lng = (x / scale) * 360 - 180;
+      const n = Math.PI - (2 * Math.PI * y) / scale;
+      const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      if (!isFiniteNum(lat) || !isFiniteNum(lng)) return [DEFAULT_CENTER[0], DEFAULT_CENTER[1]];
+      return [Math.max(-85.05, Math.min(85.05, lat)), Math.max(-180, Math.min(180, lng))];
+    }
+
+    /* ==================== STATE ==================== */
+    const state = {
+      map: null,
+      baseLayers: {},
+      activeBase: 'hybrid',
+      activeTool: 'ai_trace', // ai_trace | road | curve_draw | box | edit
+      roadMode: 'both',       // centerline | edges | both
+      autoJoin: true,
+      defaultRoadWidth: 7,
+      curveSmooth: true,
+      features: [],
+      junctionNodes: [],      // [[lat, lng], ...]
+      selectedId: null,
+      featureLayerGroup: null,
+      junctionLayerGroup: null,
+      editLayerGroup: null,
+      previewLayerGroup: null,
+      curvePoints: [],
+      boxPoints: [],
+      tileCache: new Map(),
+      busy: false,
+      nextId: 1
+    };
+
+    /* ==================== ERROR & TOAST UI ==================== */
+    function showError(msg) {
+      const banner = document.getElementById('errorBanner');
+      const text = document.getElementById('errorBannerText');
+      if (banner && text) {
+        text.textContent = String(msg || 'An unexpected error occurred.');
+        banner.classList.remove('hidden');
+      }
+      console.error('[SatTrace]', msg);
+    }
+
+    let toastTimer = null;
+    function showToast(msg, color = 'sky', duration = 2600) {
+      const el = document.getElementById('statusToast');
+      const txt = document.getElementById('statusText');
+      const dot = document.getElementById('statusDot');
+      if (!el || !txt || !dot) return;
+      txt.textContent = msg;
+      dot.className = 'w-2 h-2 rounded-full ' + (
+        color === 'emerald' ? 'bg-emerald-400' :
+        color === 'amber' ? 'bg-amber-400' :
+        color === 'rose' ? 'bg-rose-400' : 'bg-sky-400'
+      );
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      if (duration > 0) {
+        toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+      }
+    }
+
+    /* ==================== PERSISTENT 3x3 CORS TILE CACHING ==================== */
+    function tileUrlFor(provider, z, x, y) {
+      if (provider === 'esri') {
+        return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+      }
+      if (provider === 'esricb') {
+        return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}?cb=1`;
+      }
+      return `https://mt1.google.com/vt/lyrs=s&x=${x}&y=${y}&z=${z}`;
+    }
+
+    function loadSingleTile(provider, z, x, y) {
+      const key = `${provider}_${z}_${x}_${y}`;
+      if (state.tileCache.has(key)) return Promise.resolve(state.tileCache.get(key));
+
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        const timer = setTimeout(() => {
+          img.src = '';
+          reject(new Error('Tile timeout'));
+        }, 7000);
+        img.onload = () => {
+          clearTimeout(timer);
+          state.tileCache.set(key, img);
+          resolve(img);
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error('Tile load error'));
+        };
+        img.src = tileUrlFor(provider, z, x, y);
+      });
+    }
+
+    async function fetchTileWithFallback(z, x, y) {
+      const providers = ['esri', 'esricb', 'google'];
+      for (const p of providers) {
+        try {
+          return await loadSingleTile(p, z, x, y);
+        } catch (_) {
+          // try next provider
+        }
+      }
+      return null;
+    }
+
+    async function captureSatelliteCrop(centerLat, centerLng) {
+      const zoomCandidates = [19, 18, 17];
+      for (const z of zoomCandidates) {
+        const worldPt = latLngToWorldPixel(centerLat, centerLng, z);
+        const centerTileX = Math.floor(worldPt.x / TILE_SIZE);
+        const centerTileY = Math.floor(worldPt.y / TILE_SIZE);
+        const maxTile = Math.pow(2, z);
+
+        const jobs = [];
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const tx = ((centerTileX + dx) % maxTile + maxTile) % maxTile;
+            const ty = centerTileY + dy;
+            if (ty < 0 || ty >= maxTile) continue;
+            jobs.push({ dx, dy, promise: fetchTileWithFallback(z, tx, ty) });
+          }
+        }
+
+        const results = await Promise.allSettled(jobs.map(j => j.promise));
+        let loadedCount = 0;
+
+        const stitch = document.createElement('canvas');
+        stitch.width = TILE_SIZE * 3;
+        stitch.height = TILE_SIZE * 3;
+        const sctx = stitch.getContext('2d');
+        sctx.fillStyle = '#0f172a';
+        sctx.fillRect(0, 0, stitch.width, stitch.height);
+
+        results.forEach((res, idx) => {
+          if (res.status === 'fulfilled' && res.value) {
+            loadedCount++;
+            const { dx, dy } = jobs[idx];
+            sctx.drawImage(res.value, (dx + 1) * TILE_SIZE, (dy + 1) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+          }
+        });
+
+        if (loadedCount >= 1) {
+          const originX = (centerTileX - 1) * TILE_SIZE;
+          const originY = (centerTileY - 1) * TILE_SIZE;
+          const cropLeft = worldPt.x - originX - AI_CROP_SIZE / 2;
+          const cropTop = worldPt.y - originY - AI_CROP_SIZE / 2;
+
+          const crop = document.createElement('canvas');
+          crop.width = AI_CROP_SIZE;
+          crop.height = AI_CROP_SIZE;
+          const cctx = crop.getContext('2d');
+          cctx.drawImage(stitch, cropLeft, cropTop, AI_CROP_SIZE, AI_CROP_SIZE, 0, 0, AI_CROP_SIZE, AI_CROP_SIZE);
+
+          let base64 = '';
+          try {
+            base64 = crop.toDataURL('image/jpeg', 0.92).split(',')[1];
+          } catch (e) {
+            throw new Error('CORS blocked canvas export on satellite tiles. Try switching zoom or retrying.');
+          }
+
+          return {
+            base64,
+            zoom: z,
+            cropTopLeftWorld: { x: worldPt.x - AI_CROP_SIZE / 2, y: worldPt.y - AI_CROP_SIZE / 2 }
+          };
+        }
+      }
+      throw new Error('Failed to load satellite imagery tiles for this location.');
+    }
+
+    function normalizedPointsToLatLngs(rawPts, cropMeta) {
+      if (!Array.isArray(rawPts)) return [];
+      const out = [];
+      for (let i = 0; i < rawPts.length; i++) {
+        const pt = rawPts[i];
+        let nx = NaN, ny = NaN;
+        if (Array.isArray(pt) && pt.length >= 2) {
+          nx = Number(pt[0]);
+          ny = Number(pt[1]);
+        } else if (pt && typeof pt === 'object') {
+          nx = Number(pt.x);
+          ny = Number(pt.y);
+        }
+        if (!isFiniteNum(nx) || !isFiniteNum(ny)) continue;
+        nx = Math.max(0, Math.min(1000, nx));
+        ny = Math.max(0, Math.min(1000, ny));
+        const wx = cropMeta.cropTopLeftWorld.x + (nx / 1000) * AI_CROP_SIZE;
+        const wy = cropMeta.cropTopLeftWorld.y + (ny / 1000) * AI_CROP_SIZE;
+        const ll = worldPixelToLatLng(wx, wy, cropMeta.zoom);
+        if (isValidLatLngPair(ll)) out.push(ll);
+      }
+      return out;
+    }
+
+    /* ==================== GEMINI VISION API ==================== */
+    async function callGeminiVision(base64Jpeg, promptText, responseSchema) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+      const payload = {
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: promptText },
+            { inlineData: { mimeType: 'image/jpeg', data: base64Jpeg } }
+          ]
+        }],
+        generationConfig: {
+          temperature: 0.05,
+          responseMimeType: 'application/json',
+          responseSchema
+        }
+      };
+
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!resp.ok) {
+            throw new Error(`Gemini API HTTP ${resp.status}`);
+          }
+          const data = await resp.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!txt) throw new Error('Empty response from Gemini Vision.');
+          return JSON.parse(txt);
+        } catch (err) {
+          lastErr = err;
+          if (attempt < 2) {
+            await new Promise(r => setTimeout(r, 800 * Math.pow(2, attempt)));
+          }
+        }
+      }
+      throw lastErr || new Error('Gemini Vision request failed.');
+    }
+
+    /* ==================== GEOMETRY HELPERS ==================== */
+    function cleanBuildingPolygon(latlngs) {
+      let pts = dedupeConsecutiveLatLngs(latlngs, 0.3);
+      if (pts.length < 3) return null;
+
+      // Close ring
+      const ring = latLngsToLngLat(pts);
+      ring.push([ring[0][0], ring[0][1]]);
+
+      let poly = null;
+      try {
+        poly = turf.polygon([ring]);
+      } catch (e) {
+        return null;
+      }
+
+      // Check for self-intersections with turf.kinks()
+      let hasKinks = false;
+      try {
+        const k = turf.kinks(poly);
+        hasKinks = (k && Array.isArray(k.features) && k.features.length > 0);
+      } catch (e) {
+        hasKinks = true;
+      }
+
+      if (hasKinks) {
+        // Fall back to clean minimum-area rotated bounding box (turf.bboxPolygon fallback)
+        const obb = computeMinAreaRotatedBox(pts);
+        if (obb && obb.length >= 3) {
+          return obb;
+        }
+        try {
+          const bb = turf.bboxPolygon(turf.bbox(poly));
+          const coords = bb?.geometry?.coordinates?.[0] || [];
+          const out = lngLatToLatLngs(coords.slice(0, -1));
+          return out.length >= 3 ? out : pts;
+        } catch (_) {
+          return pts;
+        }
+      }
+
+      return pts;
+    }
+
+    function computeMinAreaRotatedBox(latlngs) {
+      const pts = sanitizeLatLngArray(latlngs);
+      if (pts.length < 3) return null;
+      try {
+        const fc = turf.featureCollection(pts.map(p => turf.point([p[1], p[0]])));
+        const hull = turf.convex(fc);
+        if (!hull) return null;
+        const hullCoords = hull.geometry.coordinates[0];
+        if (!hullCoords || hullCoords.length < 4) return null;
+
+        const refLat = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+        const refLng = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+        const cosLat = Math.cos((refLat * Math.PI) / 180) || 1;
+        const mPerDeg = 111320;
+
+        const xy = hullCoords.slice(0, -1).map(c => ({
+          x: (c[0] - refLng) * mPerDeg * cosLat,
+          y: (c[1] - refLat) * mPerDeg
+        }));
+
+        let bestArea = Infinity;
+        let bestRect = null;
+
+        for (let i = 0; i < xy.length; i++) {
+          const p1 = xy[i];
+          const p2 = xy[(i + 1) % xy.length];
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 1e-6) continue;
+          const ux = dx / len, uy = dy / len;
+          const vx = -uy, vy = ux;
+
+          let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+          for (const q of xy) {
+            const u = q.x * ux + q.y * uy;
+            const v = q.x * vx + q.y * vy;
+            if (u < minU) minU = u;
+            if (u > maxU) maxU = u;
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+          }
+          const area = (maxU - minU) * (maxV - minV);
+          if (isFiniteNum(area) && area > 0 && area < bestArea) {
+            bestArea = area;
+            bestRect = [
+              { x: minU * ux + minV * vx, y: minU * uy + minV * vy },
+              { x: maxU * ux + minV * vx, y: maxU * uy + minV * vy },
+              { x: maxU * ux + maxV * vx, y: maxU * uy + maxV * vy },
+              { x: minU * ux + maxV * vx, y: minU * uy + maxV * vy }
+            ];
+          }
+        }
+
+        if (!bestRect) return null;
+        return bestRect.map(r => [
+          refLat + r.y / mPerDeg,
+          refLng + r.x / (mPerDeg * cosLat)
+        ]).filter(isValidLatLngPair);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function turnAngleDeg(pPrev, pCurr, pNext) {
+      const b1 = safeBearing(pPrev, pCurr);
+      const b2 = safeBearing(pCurr, pNext);
+      return angleDiffDeg(b1, b2);
+    }
+
+    function chaikinSmoothPreserveCorners(latlngs, iterations = 2, lockAngleDeg = 35) {
+      let pts = dedupeConsecutiveLatLngs(latlngs, 0.5);
+      if (pts.length < 3) return pts;
+
+      for (let it = 0; it < iterations; it++) {
+        const next = [pts[0]];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i];
+          const p1 = pts[i + 1];
+          const lock0 = i > 0 && turnAngleDeg(pts[i - 1], p0, p1) > lockAngleDeg;
+          const lock1 = i + 2 < pts.length && turnAngleDeg(p0, p1, pts[i + 2]) > lockAngleDeg;
+
+          if (lock0) next.push(p0);
+          else {
+            next.push([0.75 * p0[0] + 0.25 * p1[0], 0.75 * p0[1] + 0.25 * p1[1]]);
+          }
+
+          if (!lock1) {
+            next.push([0.25 * p0[0] + 0.75 * p1[0], 0.25 * p0[1] + 0.75 * p1[1]]);
+          }
+        }
+        next.push(pts[pts.length - 1]);
+        pts = dedupeConsecutiveLatLngs(next, 0.4);
+      }
+      return pts;
+    }
+
+    function smoothCenterline(latlngs, applyChaikin = true) {
+      let pts = dedupeConsecutiveLatLngs(latlngs, 0.6);
+      if (pts.length < 2) return pts;
+
+      // Gentle turf.simplify
+      if (pts.length >= 4) {
+        try {
+          const line = turf.lineString(latLngsToLngLat(pts));
+          const simp = turf.simplify(line, { tolerance: 0.000008, highQuality: true });
+          const sc = lngLatToLatLngs(simp?.geometry?.coordinates || []);
+          if (sc.length >= 2) pts = sc;
+        } catch (_) {}
+      }
+
+      if (applyChaikin && pts.length >= 3) {
+        pts = chaikinSmoothPreserveCorners(pts, 2, 35);
+      }
+      return sanitizeLatLngArray(pts);
+    }
+
+    function computeParallelEdges(centerLatLngs, widthM) {
+      const pts = dedupeConsecutiveLatLngs(centerLatLngs, 0.5);
+      if (pts.length < 2) return { left: [], right: [] };
+      const half = Math.max(1.5, Math.min(20, (isFiniteNum(widthM) ? widthM : 7) / 2));
+      try {
+        const line = turf.lineString(latLngsToLngLat(pts));
+        const leftLine = turf.lineOffset(line, half, { units: 'meters' });
+        const rightLine = turf.lineOffset(line, -half, { units: 'meters' });
+        return {
+          left: lngLatToLatLngs(leftLine?.geometry?.coordinates || []),
+          right: lngLatToLatLngs(rightLine?.geometry?.coordinates || [])
+        };
+      } catch (e) {
+        return { left: [], right: [] };
+      }
+    }
+
+    function featureLengthM(latlngs) {
+      const pts = sanitizeLatLngArray(latlngs);
+      if (pts.length < 2) return 0;
+      try {
+        const d = turf.length(turf.lineString(latLngsToLngLat(pts)), { units: 'meters' });
+        return isFiniteNum(d) ? d : 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    function featureAreaM2(latlngs) {
+      const pts = sanitizeLatLngArray(latlngs);
+      if (pts.length < 3) return 0;
+      try {
+        const ring = latLngsToLngLat(pts);
+        ring.push([ring[0][0], ring[0][1]]);
+        const a = turf.area(turf.polygon([ring]));
+        return isFiniteNum(a) ? a : 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    function formatLen(m) {
+      if (!isFiniteNum(m) || m <= 0) return '0m';
+      return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+    }
+
+    function formatArea(m2) {
+      if (!isFiniteNum(m2) || m2 <= 0) return '0 m²';
+      return m2 >= 10000 ? `${(m2 / 10000).toFixed(2)} ha` : `${Math.round(m2)} m²`;
+    }
+
+    /* ==================== TOPOLOGICAL JOIN & INTERSECT ENGINE ==================== */
+    function snapPointToExistingRoads(pt, radiusM = CURVE_SNAP_RADIUS_M, excludeId = null) {
+      if (!isValidLatLngPair(pt)) return pt;
+      let bestPt = pt;
+      let bestDist = radiusM;
+
+      // 1) Snap to existing junction nodes first
+      for (const jn of state.junctionNodes) {
+        const d = safeDistanceM(pt, jn);
+        if (d < bestDist) {
+          bestDist = d;
+          bestPt = [jn[0], jn[1]];
+        }
+      }
+
+      // 2) Snap to existing road endpoints or nearest point on line
+      for (const f of state.features) {
+        if (f.kind !== 'road' || !f.visible || f.id === excludeId) continue;
+        const pts = f.latlngs;
+        if (!pts || pts.length < 2) continue;
+
+        for (const ep of [pts[0], pts[pts.length - 1]]) {
+          const d = safeDistanceM(pt, ep);
+          if (d < bestDist) {
+            bestDist = d;
+            bestPt = [ep[0], ep[1]];
+          }
+        }
+
+        try {
+          const line = turf.lineString(latLngsToLngLat(pts));
+          const snapped = turf.nearestPointOnLine(line, turf.point([pt[1], pt[0]]), { units: 'meters' });
+          const d = snapped?.properties?.dist;
+          const sc = snapped?.geometry?.coordinates;
+          if (isFiniteNum(d) && d < bestDist && Array.isArray(sc) && sc.length >= 2) {
+            bestDist = d;
+            bestPt = [sc[1], sc[0]];
+          }
+        } catch (_) {}
+      }
+
+      return bestPt;
+    }
+
+    function insertVertexIntoLine(latlngs, pt, tolM = 1.0) {
+      const pts = sanitizeLatLngArray(latlngs);
+      if (pts.length < 2 || !isValidLatLngPair(pt)) return pts;
+      for (const p of pts) {
+        if (safeDistanceM(p, pt) <= tolM) return pts;
+      }
+      try {
+        const line = turf.lineString(latLngsToLngLat(pts));
+        const np = turf.nearestPointOnLine(line, turf.point([pt[1], pt[0]]), { units: 'meters' });
+        const idx = np?.properties?.index;
+        if (isFiniteNum(idx) && idx >= 0 && idx < pts.length - 1) {
+          const out = pts.slice();
+          out.splice(idx + 1, 0, [pt[0], pt[1]]);
+          return out;
+        }
+      } catch (_) {}
+      return pts;
+    }
+
+    function joinAndIntersectRoads(silent = false) {
+      const roads = state.features.filter(f => f.kind === 'road' && f.latlngs.length >= 2);
+      if (roads.length === 0) {
+        state.junctionNodes = [];
+        renderAll();
+        return;
+      }
+
+      // Pass 1: Merge aligned overlapping / consecutive endpoints
+      let mergedAny = true;
+      let guard = 0;
+      while (mergedAny && guard < 12) {
+        mergedAny = false;
+        guard++;
+        const currentRoads = state.features.filter(f => f.kind === 'road' && f.latlngs.length >= 2);
+        outerLoop:
+        for (let i = 0; i < currentRoads.length; i++) {
+          for (let j = i + 1; j < currentRoads.length; j++) {
+            const a = currentRoads[i];
+            const b = currentRoads[j];
+            const a0 = a.latlngs[0], a1 = a.latlngs[a.latlngs.length - 1];
+            const b0 = b.latlngs[0], b1 = b.latlngs[b.latlngs.length - 1];
+
+            // Overlap dedup: if b midpoint is very close to a & headings align
+            const bMid = b.latlngs[Math.floor(b.latlngs.length / 2)];
+            try {
+              const lineA = turf.lineString(latLngsToLngLat(a.latlngs));
+              const np = turf.nearestPointOnLine(lineA, turf.point([bMid[1], bMid[0]]), { units: 'meters' });
+              if (np?.properties?.dist < OVERLAP_DEDUP_M) {
+                const brA = safeBearing(a0, a1);
+                const brB = safeBearing(b0, b1);
+                if (angleDiffDeg(brA, brB) < 25 || angleDiffDeg(brA, (brB + 180) % 360) < 25) {
+                  // Drop shorter duplicate if mostly contained
+                  if (featureLengthM(b.latlngs) <= featureLengthM(a.latlngs) * 1.1) {
+                    state.features = state.features.filter(f => f.id !== b.id);
+                    mergedAny = true;
+                    break outerLoop;
+                  }
+                }
+              }
+            } catch (_) {}
+
+            // Endpoint stitching for aligned roads
+            const pairs = [
+              { d: safeDistanceM(a1, b0), dir: 'a1-b0', ang: angleDiffDeg(safeBearing(a.latlngs[Math.max(0, a.latlngs.length - 2)], a1), safeBearing(b0, b.latlngs[Math.min(1, b.latlngs.length - 1)])) },
+              { d: safeDistanceM(a1, b1), dir: 'a1-b1', ang: angleDiffDeg(safeBearing(a.latlngs[Math.max(0, a.latlngs.length - 2)], a1), safeBearing(b1, b.latlngs[Math.max(0, b.latlngs.length - 2)])) },
+              { d: safeDistanceM(a0, b0), dir: 'a0-b0', ang: angleDiffDeg(safeBearing(a.latlngs[Math.min(1, a.latlngs.length - 1)], a0), safeBearing(b0, b.latlngs[Math.min(1, b.latlngs.length - 1)])) },
+              { d: safeDistanceM(a0, b1), dir: 'a0-b1', ang: angleDiffDeg(safeBearing(a.latlngs[Math.min(1, a.latlngs.length - 1)], a0), safeBearing(b1, b.latlngs[Math.max(0, b.latlngs.length - 2)])) }
+            ];
+            pairs.sort((p, q) => p.d - q.d);
+            const best = pairs[0];
+            if (best && best.d <= ROAD_SNAP_RADIUS_M && best.ang <= ROAD_ALIGN_ANGLE_DEG) {
+              let combined = [];
+              if (best.dir === 'a1-b0') combined = a.latlngs.concat(b.latlngs);
+              else if (best.dir === 'a1-b1') combined = a.latlngs.concat(b.latlngs.slice().reverse());
+              else if (best.dir === 'a0-b0') combined = a.latlngs.slice().reverse().concat(b.latlngs);
+              else combined = b.latlngs.concat(a.latlngs);
+
+              a.latlngs = smoothCenterline(combined, true);
+              a.width = Math.round(((a.width + b.width) / 2) * 2) / 2;
+              state.features = state.features.filter(f => f.id !== b.id);
+              if (state.selectedId === b.id) state.selectedId = a.id;
+              mergedAny = true;
+              break outerLoop;
+            }
+          }
+        }
+      }
+
+      // Pass 2: Snap T-junction endpoints onto nearby road lines & detect all crossings
+      const activeRoads = state.features.filter(f => f.kind === 'road' && f.latlngs.length >= 2);
+      const junctions = [];
+
+      const addJunction = (pt) => {
+        if (!isValidLatLngPair(pt)) return;
+        for (const existing of junctions) {
+          if (safeDistanceM(existing, pt) < 2.0) return;
+        }
+        junctions.push([pt[0], pt[1]]);
+      };
+
+      for (let i = 0; i < activeRoads.length; i++) {
+        const r = activeRoads[i];
+        const endpoints = [0, r.latlngs.length - 1];
+        for (const ei of endpoints) {
+          const ep = r.latlngs[ei];
+          let bestDist = ROAD_SNAP_RADIUS_M;
+          let bestPt = null;
+          let bestHost = null;
+
+          for (let j = 0; j < activeRoads.length; j++) {
+            if (i === j) continue;
+            const host = activeRoads[j];
+            try {
+              const hostLine = turf.lineString(latLngsToLngLat(host.latlngs));
+              const np = turf.nearestPointOnLine(hostLine, turf.point([ep[1], ep[0]]), { units: 'meters' });
+              const d = np?.properties?.dist;
+              const sc = np?.geometry?.coordinates;
+              if (isFiniteNum(d) && d > 0.2 && d <= bestDist && Array.isArray(sc)) {
+                bestDist = d;
+                bestPt = [sc[1], sc[0]];
+                bestHost = host;
+              }
+            } catch (_) {}
+          }
+
+          if (bestPt && bestHost) {
+            r.latlngs[ei] = bestPt;
+            bestHost.latlngs = insertVertexIntoLine(bestHost.latlngs, bestPt);
+            addJunction(bestPt);
+          }
+        }
+      }
+
+      // Pass 3: Detect 4-way / X-crossings via turf.lineIntersect
+      for (let i = 0; i < activeRoads.length; i++) {
+        for (let j = i + 1; j < activeRoads.length; j++) {
+          const rA = activeRoads[i];
+          const rB = activeRoads[j];
+          try {
+            const lineA = turf.lineString(latLngsToLngLat(rA.latlngs));
+            const lineB = turf.lineString(latLngsToLngLat(rB.latlngs));
+            const ix = turf.lineIntersect(lineA, lineB);
+            if (ix && Array.isArray(ix.features)) {
+              for (const feat of ix.features) {
+                const c = feat?.geometry?.coordinates;
+                if (Array.isArray(c) && c.length >= 2 && isFiniteNum(c[0]) && isFiniteNum(c[1])) {
+                  const pt = [c[1], c[0]];
+                  rA.latlngs = insertVertexIntoLine(rA.latlngs, pt);
+                  rB.latlngs = insertVertexIntoLine(rB.latlngs, pt);
+                  addJunction(pt);
+                }
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      state.junctionNodes = junctions;
+      renderAll();
+      if (!silent) {
+        showToast(`Joined & intersected (${junctions.length} junction${junctions.length === 1 ? '' : 's'})`, 'emerald');
+      }
+    }
+
+    /* ==================== FEATURE EXTRACTION TOOLS ==================== */
+    async function runAiTraceAt(lat, lng) {
+      if (state.busy) return;
+      state.busy = true;
+      showToast('Capturing 512×512 imagery & tracing building…', 'sky', 0);
+
+      try {
+        const crop = await captureSatelliteCrop(lat, lng);
+        const prompt = [
+          'You are an expert aerial photogrammetry extractor.',
+          'Trace the SINGLE building roof outer polygon (or water body shoreline) directly at the exact CENTER pixel (500, 500) of this 512x512 satellite image.',
+          'Rules:',
+          '- Exclude cast shadows, sidewalks, driveways, parked cars, and neighboring roofs.',
+          '- Return coordinates normalized strictly in [0.0, 1000.0] where (0,0) is top-left and (1000,1000) is bottom-right.',
+          '- Return vertices in clean clockwise or counter-clockwise order with zero self-intersections.',
+          '- Use 4 to 24 vertices matching the true corners.'
+        ].join(' ');
+
+        const schema = {
+          type: 'OBJECT',
+          properties: {
+            label: { type: 'STRING' },
+            polygon: {
+              type: 'ARRAY',
+              items: {
+                type: 'ARRAY',
+                items: { type: 'NUMBER' }
+              }
+            }
+          },
+          required: ['polygon']
+        };
+
+        const res = await callGeminiVision(crop.base64, prompt, schema);
+        const rawLatLngs = normalizedPointsToLatLngs(res.polygon, crop);
+        const cleaned = cleanBuildingPolygon(rawLatLngs);
+        if (!cleaned || cleaned.length < 3) {
+          throw new Error('Could not detect a valid building footprint at this tap.');
+        }
+
+        const feat = {
+          id: state.nextId++,
+          kind: 'polygon',
+          name: `${res.label || 'Building'} ${state.features.length + 1}`,
+          latlngs: cleaned,
+          visible: true,
+          source: 'ai_trace'
+        };
+        state.features.push(feat);
+        state.selectedId = feat.id;
+        renderAll();
+        showToast(`Traced ${feat.name} (${formatArea(featureAreaM2(cleaned))})`, 'emerald');
+      } catch (err) {
+        showToast(err.message || 'AI Trace failed', 'rose', 3500);
+        showError(err.message || 'AI Trace failed');
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    async function runAiRoadAt(lat, lng) {
+      if (state.busy) return;
+      state.busy = true;
+      showToast('Extracting road centerline & layout…', 'sky', 0);
+
+      try {
+        const crop = await captureSatelliteCrop(lat, lng);
+        const prompt = [
+          'You are an expert road network extractor.',
+          'Trace the SINGLE continuous road centerline passing through the exact CENTER pixel (500, 500) of this 512x512 satellite image.',
+          'Rules:',
+          '- Follow two-way lane painted dividers or physical medians cleanly.',
+          '- Place dense vertices along curved roads, sharp/steep turns, and link/slip roads.',
+          '- Extend the centerline cleanly to the crop borders so neighboring taps connect.',
+          '- Never cut across rooftops, trees, or parking lots.',
+          '- Estimate curb-to-curb road width in meters (4 to 24).',
+          '- Classify road_type as one of: two_way, sharp_turn, link_road, local.',
+          '- Return coordinates normalized strictly in [0.0, 1000.0].'
+        ].join(' ');
+
+        const schema = {
+          type: 'OBJECT',
+          properties: {
+            centerline: {
+              type: 'ARRAY',
+              items: {
+                type: 'ARRAY',
+                items: { type: 'NUMBER' }
+              }
+            },
+            width_m: { type: 'NUMBER' },
+            road_type: { type: 'STRING' }
+          },
+          required: ['centerline', 'width_m', 'road_type']
+        };
+
+        const res = await callGeminiVision(crop.base64, prompt, schema);
+        const rawPts = normalizedPointsToLatLngs(res.centerline, crop);
+        const smooth = smoothCenterline(rawPts, true);
+        if (smooth.length < 2) {
+          throw new Error('Could not detect a clear road centerline here.');
+        }
+
+        const widthM = Math.max(4, Math.min(24, Math.round((Number(res.width_m) || state.defaultRoadWidth) * 2) / 2));
+        const validTypes = ['two_way', 'sharp_turn', 'link_road', 'local'];
+        const roadType = validTypes.includes(res.road_type) ? res.road_type : 'local';
+
+        const feat = {
+          id: state.nextId++,
+          kind: 'road',
+          name: `Road ${state.features.length + 1}`,
+          latlngs: smooth,
+          width: widthM,
+          road_type: roadType,
+          visible: true,
+          source: 'ai_road'
+        };
+        state.features.push(feat);
+        state.selectedId = feat.id;
+
+        if (state.autoJoin) {
+          joinAndIntersectRoads(true);
+        } else {
+          renderAll();
+        }
+        showToast(`Added ${roadTypeBadgeLabel(roadType)} (${formatLen(featureLengthM(smooth))}, ${widthM}m)`, 'emerald');
+      } catch (err) {
+        showToast(err.message || 'Road extraction failed', 'rose', 3500);
+        showError(err.message || 'Road extraction failed');
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    function finishCurveDraw() {
+      if (state.curvePoints.length < 2) {
+        showToast('Tap at least 2 points along the road first.', 'amber');
+        return;
+      }
+      const finalPts = smoothCenterline(state.curvePoints, state.curveSmooth);
+      const feat = {
+        id: state.nextId++,
+        kind: 'road',
+        name: `Curve Road ${state.features.length + 1}`,
+        latlngs: finalPts,
+        width: state.defaultRoadWidth,
+        road_type: 'manual_curve',
+        visible: true,
+        source: 'curve_draw'
+      };
+      state.features.push(feat);
+      state.selectedId = feat.id;
+      state.curvePoints = [];
+      clearPreviews();
+
+      if (state.autoJoin) {
+        joinAndIntersectRoads(true);
+      } else {
+        renderAll();
+      }
+      showToast(`Saved Curve Road (${formatLen(featureLengthM(finalPts))})`, 'emerald');
+    }
+
+    function computeRotatedBoxFrom3Clicks(p1, p2, p3) {
+      const refLat = p1[0], refLng = p1[1];
+      const cosLat = Math.cos((refLat * Math.PI) / 180) || 1;
+      const mPerDeg = 111320;
+      const toXY = (p) => ({
+        x: (p[1] - refLng) * mPerDeg * cosLat,
+        y: (p[0] - refLat) * mPerDeg
+      });
+      const toLL = (q) => [refLat + q.y / mPerDeg, refLng + q.x / (mPerDeg * cosLat)];
+
+      const a = toXY(p1), b = toXY(p2), c = toXY(p3);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.2) return null;
+      const ux = dx / len, uy = dy / len;
+      const vx = -uy, vy = ux;
+      const proj = (c.x - b.x) * vx + (c.y - b.y) * vy;
+
+      const d = { x: a.x + vx * proj, y: a.y + vy * proj };
+      const c2 = { x: b.x + vx * proj, y: b.y + vy * proj };
+      return [toLL(a), toLL(b), toLL(c2), toLL(d)].filter(isValidLatLngPair);
+    }
+
+    /* ==================== RENDERING ==================== */
+    function roadTypeBadgeLabel(rt) {
+      if (rt === 'two_way') return 'Two-Way';
+      if (rt === 'sharp_turn') return 'Sharp Turn';
+      if (rt === 'link_road') return 'Link Road';
+      if (rt === 'manual_curve') return 'Manual Curve';
+      return 'Local';
+    }
+
+    function roadTypeBadgeClass(rt) {
+      if (rt === 'two_way') return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+      if (rt === 'sharp_turn') return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+      if (rt === 'link_road') return 'bg-purple-500/20 text-purple-300 border-purple-500/40';
+      if (rt === 'manual_curve') return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+      return 'bg-slate-600/30 text-slate-300 border-slate-500/40';
+    }
+
+    function clearPreviews() {
+      if (state.previewLayerGroup) state.previewLayerGroup.clearLayers();
+    }
+
+    function renderCurvePreview(hoverLatLng = null) {
+      clearPreviews();
+      if (state.activeTool !== 'curve_draw' || state.curvePoints.length === 0) return;
+      const pts = hoverLatLng ? state.curvePoints.concat([hoverLatLng]) : state.curvePoints.slice();
+      const disp = state.curveSmooth && pts.length >= 3 ? smoothCenterline(pts, true) : pts;
+
+      if (disp.length >= 2) {
+        if (state.roadMode === 'centerline' || state.roadMode === 'both') {
+          L.polyline(disp, {
+            color: '#22d3ee',
+            weight: 3,
+            dashArray: '7, 6',
+            interactive: false
+          }).addTo(state.previewLayerGroup);
+        }
+        if (state.roadMode === 'edges' || state.roadMode === 'both') {
+          const edges = computeParallelEdges(disp, state.defaultRoadWidth);
+          if (edges.left.length >= 2) {
+            L.polyline(edges.left, { color: '#f59e0b', weight: 2, dashArray: '5, 5', interactive: false }).addTo(state.previewLayerGroup);
+          }
+          if (edges.right.length >= 2) {
+            L.polyline(edges.right, { color: '#f59e0b', weight: 2, dashArray: '5, 5', interactive: false }).addTo(state.previewLayerGroup);
+          }
+        }
+      }
+
+      for (const p of state.curvePoints) {
+        if (!isValidLatLngPair(p)) continue;
+        L.circleMarker(p, {
+          radius: 4.5,
+          color: '#0284c7',
+          weight: 2,
+          fillColor: '#ffffff',
+          fillOpacity: 1,
+          interactive: false
+        }).addTo(state.previewLayerGroup);
+      }
+    }
+
+    function renderBoxPreview(hoverLatLng = null) {
+      clearPreviews();
+      if (state.activeTool !== 'box' || state.boxPoints.length === 0) return;
+
+      if (state.boxPoints.length === 1 && hoverLatLng) {
+        L.polyline([state.boxPoints[0], hoverLatLng], {
+          color: '#38bdf8',
+          weight: 2.5,
+          dashArray: '6, 6',
+          interactive: false
+        }).addTo(state.previewLayerGroup);
+      } else if (state.boxPoints.length === 2 && hoverLatLng) {
+        const rect = computeRotatedBoxFrom3Clicks(state.boxPoints[0], state.boxPoints[1], hoverLatLng);
+        if (rect && rect.length >= 3) {
+          L.polygon(rect, {
+            color: '#38bdf8',
+            weight: 2.5,
+            dashArray: '6, 6',
+            fillColor: '#38bdf8',
+            fillOpacity: 0.18,
+            interactive: false
+          }).addTo(state.previewLayerGroup);
+        }
+      }
+
+      for (const p of state.boxPoints) {
+        L.circleMarker(p, {
+          radius: 5,
+          color: '#0284c7',
+          weight: 2,
+          fillColor: '#ffffff',
+          fillOpacity: 1,
+          interactive: false
+        }).addTo(state.previewLayerGroup);
+      }
+    }
+
+    function renderEditHandles() {
+      state.editLayerGroup.clearLayers();
+      if (state.activeTool !== 'edit' || !state.selectedId) return;
+      const feat = state.features.find(f => f.id === state.selectedId);
+      if (!feat || !feat.visible) return;
+
+      const pts = feat.latlngs;
+      const isPoly = feat.kind === 'polygon';
+
+      pts.forEach((p, idx) => {
+        if (!isValidLatLngPair(p)) return;
+        const m = L.marker(p, {
+          draggable: true,
+          icon: L.divIcon({ className: 'vertex-handle', iconSize: [14, 14], iconAnchor: [7, 7] })
+        }).addTo(state.editLayerGroup);
+
+        m.on('drag', (e) => {
+          const ll = e.target.getLatLng();
+          if (!isFiniteNum(ll.lat) || !isFiniteNum(ll.lng)) return;
+          feat.latlngs[idx] = [ll.lat, ll.lng];
+          renderFeaturesAndJunctionsOnly();
+        });
+
+        m.on('dragend', () => {
+          if (feat.kind === 'road' && state.autoJoin) {
+            joinAndIntersectRoads(true);
+          } else {
+            renderAll();
+          }
+        });
+
+        const removeVertex = (e) => {
+          L.DomEvent.stopPropagation(e);
+          const minPts = isPoly ? 3 : 2;
+          if (feat.latlngs.length <= minPts) {
+            showToast(`Minimum ${minPts} vertices required.`, 'amber');
+            return;
+          }
+          feat.latlngs.splice(idx, 1);
+          if (feat.kind === 'road' && state.autoJoin) {
+            joinAndIntersectRoads(true);
+          } else {
+            renderAll();
+          }
+        };
+
+        m.on('dblclick', removeVertex);
+        m.on('contextmenu', removeVertex);
+
+        // Midpoint + handle
+        const nextIdx = (idx + 1) % pts.length;
+        if (isPoly || idx < pts.length - 1) {
+          const q = pts[nextIdx];
+          if (isValidLatLngPair(q)) {
+            const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+            const mm = L.marker(mid, {
+              icon: L.divIcon({ className: 'midpoint-handle', html: '+', iconSize: [16, 16], iconAnchor: [8, 8] })
+            }).addTo(state.editLayerGroup);
+            mm.on('click', (e) => {
+              L.DomEvent.stopPropagation(e);
+              feat.latlngs.splice(idx + 1, 0, mid);
+              renderAll();
+            });
+          }
+        }
+      });
+    }
+
+    function renderFeaturesAndJunctionsOnly() {
+      state.featureLayerGroup.clearLayers();
+      state.junctionLayerGroup.clearLayers();
+
+      for (const f of state.features) {
+        if (!f.visible) continue;
+        const isSel = f.id === state.selectedId;
+        const pts = sanitizeLatLngArray(f.latlngs);
+
+        if (f.kind === 'polygon' && pts.length >= 3) {
+          const poly = L.polygon(pts, {
+            color: isSel ? '#fde047' : '#38bdf8',
+            weight: isSel ? 3 : 2.2,
+            fillColor: isSel ? '#facc15' : '#0ea5e9',
+            fillOpacity: isSel ? 0.28 : 0.18
+          }).addTo(state.featureLayerGroup);
+          poly.on('click', (e) => {
+            if (state.activeTool === 'curve_draw' || state.activeTool === 'box') return;
+            L.DomEvent.stopPropagation(e);
+            state.selectedId = f.id;
+            renderAll();
+          });
+        } else if (f.kind === 'road' && pts.length >= 2) {
+          if (state.roadMode === 'centerline' || state.roadMode === 'both') {
+            const line = L.polyline(pts, {
+              color: isSel ? '#fde047' : '#22d3ee',
+              weight: isSel ? 4 : 3,
+              dashArray: isSel ? null : '8, 6'
+            }).addTo(state.featureLayerGroup);
+            line.on('click', (e) => {
+              if (state.activeTool === 'curve_draw' || state.activeTool === 'box') return;
+              L.DomEvent.stopPropagation(e);
+              state.selectedId = f.id;
+              renderAll();
+            });
+          }
+          if (state.roadMode === 'edges' || state.roadMode === 'both') {
+            const edges = computeParallelEdges(pts, f.width);
+            if (edges.left.length >= 2) {
+              const lLine = L.polyline(edges.left, {
+                color: isSel ? '#fb923c' : '#f59e0b',
+                weight: isSel ? 2.8 : 2.1
+              }).addTo(state.featureLayerGroup);
+              lLine.on('click', (e) => {
+                if (state.activeTool === 'curve_draw' || state.activeTool === 'box') return;
+                L.DomEvent.stopPropagation(e);
+                state.selectedId = f.id;
+                renderAll();
+              });
+            }
+            if (edges.right.length >= 2) {
+              const rLine = L.polyline(edges.right, {
+                color: isSel ? '#fb923c' : '#f59e0b',
+                weight: isSel ? 2.8 : 2.1
+              }).addTo(state.featureLayerGroup);
+              rLine.on('click', (e) => {
+                if (state.activeTool === 'curve_draw' || state.activeTool === 'box') return;
+                L.DomEvent.stopPropagation(e);
+                state.selectedId = f.id;
+                renderAll();
+              });
+            }
+          }
+        }
+      }
+
+      // Render Junction Nodes (cyan-ringed white markers)
+      for (const jn of state.junctionNodes) {
+        if (!isValidLatLngPair(jn)) continue;
+        L.circleMarker(jn, {
+          radius: 5.5,
+          color: '#06b6d4',
+          weight: 2.5,
+          fillColor: '#ffffff',
+          fillOpacity: 1,
+          interactive: false
+        }).addTo(state.junctionLayerGroup);
+      }
+    }
+
+    function renderFeatureList() {
+      const badge = document.getElementById('featureCountBadge');
+      const list = document.getElementById('featureList');
+      if (badge) badge.textContent = String(state.features.length);
+      if (!list) return;
+
+      if (state.features.length === 0) {
+        list.innerHTML = '<div class="text-center text-xs text-slate-500 py-8">No features yet.<br />Tap on the map to trace a building or road.</div>';
+        return;
+      }
+
+      list.innerHTML = '';
+      for (const f of state.features) {
+        const isSel = f.id === state.selectedId;
+        const card = document.createElement('div');
+        card.className = `rounded-xl p-2.5 border transition ${isSel ? 'bg-slate-800/95 border-sky-500/80' : 'bg-slate-900/80 border-slate-700/60 hover:border-slate-600'}`;
+
+        const meta = f.kind === 'polygon'
+          ? `${formatArea(featureAreaM2(f.latlngs))} • ${f.latlngs.length} pts`
+          : `${formatLen(featureLengthM(f.latlngs))} • ${f.width}m wide`;
+
+        const badgeHtml = f.kind === 'road'
+          ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${roadTypeBadgeClass(f.road_type)}">${roadTypeBadgeLabel(f.road_type)}</span>`
+          : `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border bg-sky-500/20 text-sky-300 border-sky-500/40">Polygon</span>`;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <input data-rename="${f.id}" value="${escapeHtml(f.name)}" class="flex-1 bg-transparent text-xs font-semibold text-white border-b border-transparent focus:border-sky-500 focus:outline-none truncate" />
+            ${badgeHtml}
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <span>${meta}</span>
+            <div class="flex items-center gap-1">
+              <button data-toggle="${f.id}" class="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200">${f.visible ? 'Hide' : 'Show'}</button>
+              <button data-zoom="${f.id}" class="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300">Zoom</button>
+              <button data-del="${f.id}" class="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-rose-700/70 text-rose-300">Del</button>
+            </div>
+          </div>
+        `;
+
+        card.addEventListener('click', (e) => {
+          if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+          state.selectedId = f.id;
+          renderAll();
+        });
+
+        card.querySelector(`[data-rename="${f.id}"]`).addEventListener('change', (e) => {
+          f.name = e.target.value.trim() || f.name;
+        });
+        card.querySelector(`[data-toggle="${f.id}"]`).addEventListener('click', () => {
+          f.visible = !f.visible;
+          renderAll();
+        });
+        card.querySelector(`[data-zoom="${f.id}"]`).addEventListener('click', () => {
+          const pts = sanitizeLatLngArray(f.latlngs);
+          if (pts.length >= 2) {
+            state.map.fitBounds(L.latLngBounds(pts), { padding: [50, 50], maxZoom: 19 });
+          }
+          state.selectedId = f.id;
+          renderAll();
+        });
+        card.querySelector(`[data-del="${f.id}"]`).addEventListener('click', () => {
+          state.features = state.features.filter(x => x.id !== f.id);
+          if (state.selectedId === f.id) state.selectedId = null;
+          if (state.autoJoin) joinAndIntersectRoads(true);
+          else renderAll();
+        });
+
+        list.appendChild(card);
+      }
+    }
+
+    function updateQuickEditBar() {
+      const bar = document.getElementById('quickEditBar');
+      const sz = document.getElementById('qeSizeLabel');
+      const joinBtn = document.getElementById('qeJoinBtn');
+      const feat = state.features.find(f => f.id === state.selectedId);
+      if (!bar || !feat) {
+        if (bar) bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      if (feat.kind === 'road') {
+        sz.textContent = `${feat.width}m`;
+        sz.classList.remove('hidden');
+        joinBtn.classList.remove('hidden');
+      } else {
+        sz.classList.add('hidden');
+        joinBtn.classList.add('hidden');
+      }
+    }
+
+    function renderAll() {
+      renderFeaturesAndJunctionsOnly();
+      renderEditHandles();
+      renderFeatureList();
+      updateQuickEditBar();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+    }
+
+    /* ==================== EXPORTS (GEOJSON / KML / COPY) ==================== */
+    function buildGeoJson() {
+      const out = [];
+      for (const f of state.features) {
+        if (!f.visible) continue;
+        if (f.kind === 'polygon' && f.latlngs.length >= 3) {
+          const ring = latLngsToLngLat(f.latlngs);
+          ring.push([ring[0][0], ring[0][1]]);
+          out.push({
+            type: 'Feature',
+            properties: {
+              id: f.id,
+              name: f.name,
+              kind: 'polygon',
+              area_m2: Math.round(featureAreaM2(f.latlngs))
+            },
+            geometry: { type: 'Polygon', coordinates: [ring] }
+          });
+        } else if (f.kind === 'road' && f.latlngs.length >= 2) {
+          out.push({
+            type: 'Feature',
+            properties: {
+              id: f.id,
+              name: f.name,
+              kind: 'road_centerline',
+              road_type: f.road_type || 'local',
+              width_m: f.width,
+              length_m: Math.round(featureLengthM(f.latlngs))
+            },
+            geometry: { type: 'LineString', coordinates: latLngsToLngLat(f.latlngs) }
+          });
+
+          const edges = computeParallelEdges(f.latlngs, f.width);
+          if (edges.left.length >= 2) {
+            out.push({
+              type: 'Feature',
+              properties: { id: `${f.id}_left`, name: `${f.name} (Left Edge)`, kind: 'road_edge', side: 'left', road_type: f.road_type || 'local' },
+              geometry: { type: 'LineString', coordinates: latLngsToLngLat(edges.left) }
+            });
+          }
+          if (edges.right.length >= 2) {
+            out.push({
+              type: 'Feature',
+              properties: { id: `${f.id}_right`, name: `${f.name} (Right Edge)`, kind: 'road_edge', side: 'right', road_type: f.road_type || 'local' },
+              geometry: { type: 'LineString', coordinates: latLngsToLngLat(edges.right) }
+            });
+          }
+        }
+      }
+
+      state.junctionNodes.forEach((jn, i) => {
+        if (!isValidLatLngPair(jn)) return;
+        out.push({
+          type: 'Feature',
+          properties: { id: `junction_${i + 1}`, name: `Junction ${i + 1}`, kind: 'junction_node' },
+          geometry: { type: 'Point', coordinates: [jn[1], jn[0]] }
+        });
+      });
+
+      return { type: 'FeatureCollection', features: out };
+    }
+
+    function buildKml() {
+      const gj = buildGeoJson();
+      const placemarks = gj.features.map(f => {
+        const name = escapeHtml(f.properties?.name || 'Feature');
+        const g = f.geometry;
+        if (g.type === 'Polygon') {
+          const coords = g.coordinates[0].map(c => `${c[0]},${c[1]},0`).join(' ');
+          return `<Placemark><name>${name}</name><Polygon><outerBoundaryIs><LinearRing><coordinates>${coords}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+        }
+        if (g.type === 'LineString') {
+          const coords = g.coordinates.map(c => `${c[0]},${c[1]},0`).join(' ');
+          return `<Placemark><name>${name}</name><LineString><coordinates>${coords}</coordinates></LineString></Placemark>`;
+        }
+        if (g.type === 'Point') {
+          const c = g.coordinates;
+          return `<Placemark><name>${name}</name><Point><coordinates>${c[0]},${c[1]},0</coordinates></Point></Placemark>`;
+        }
+        return '';
+      }).join('\n');
+
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>SatTrace Export</name>\n${placemarks}\n</Document>\n</kml>`;
+    }
+
+    function downloadTextFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function copyToClipboardFallback(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('GeoJSON copied to clipboard', 'emerald');
+      } catch (e) {
+        showToast('Copy failed', 'rose');
+      }
+      document.body.removeChild(ta);
+    }
+
+    /* ==================== TOOL & UI SYNC ==================== */
+    function setTool(tool) {
+      state.activeTool = tool;
+      state.curvePoints = [];
+      state.boxPoints = [];
+      clearPreviews();
+
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        const active = btn.dataset.tool === tool;
+        btn.className = `tool-btn px-3 py-2 rounded-xl whitespace-nowrap transition active:scale-95 ${
+          active ? 'bg-sky-500 text-white shadow' : 'text-slate-300 hover:text-white'
+        }`;
+      });
+
+      const subBar = document.getElementById('roadSubBar');
+      const curveControls = document.getElementById('curveControls');
+      if (tool === 'road' || tool === 'curve_draw') {
+        subBar.classList.remove('hidden');
+        if (tool === 'curve_draw') curveControls.classList.remove('hidden');
+        else curveControls.classList.add('hidden');
+      } else {
+        subBar.classList.add('hidden');
+        curveControls.classList.add('hidden');
+      }
+
+      if (tool === 'ai_trace') showToast('AI Trace: tap on a building roof or lake', 'sky', 2200);
+      else if (tool === 'road') showToast('Road: tap on any road pavement', 'sky', 2200);
+      else if (tool === 'curve_draw') showToast('Curve Draw: tap points along road, then Finish', 'sky', 2600);
+      else if (tool === 'box') showToast('3-Click Box: tap 2 corners along wall, then width', 'sky', 2600);
+      else if (tool === 'edit') showToast('Edit Corners: select a feature to drag/add/delete vertices', 'sky', 2600);
+
+      renderEditHandles();
+    }
+
+    function setRoadMode(mode) {
+      state.roadMode = mode;
+      document.querySelectorAll('.road-mode-btn').forEach(btn => {
+        const active = btn.dataset.roadMode === mode;
+        btn.classList.toggle('bg-sky-500', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('text-slate-300', !active);
+      });
+      renderFeaturesAndJunctionsOnly();
+      if (state.activeTool === 'curve_draw') renderCurvePreview();
+    }
+
+    function syncAutoJoin(checked) {
+      state.autoJoin = !!checked;
+      const d = document.getElementById('drawerAutoJoinChk');
+      const s = document.getElementById('subAutoJoinChk');
+      if (d) d.checked = state.autoJoin;
+      if (s) s.checked = state.autoJoin;
+    }
+
+    function adjustWidth(delta) {
+      const feat = state.features.find(f => f.id === state.selectedId);
+      if (feat && feat.kind === 'road') {
+        feat.width = Math.max(3, Math.min(30, feat.width + delta));
+        state.defaultRoadWidth = feat.width;
+        document.getElementById('widthDisplay').textContent = `${feat.width}m`;
+        renderAll();
+      } else if (feat && feat.kind === 'polygon') {
+        try {
+          const ring = latLngsToLngLat(feat.latlngs);
+          ring.push([ring[0][0], ring[0][1]]);
+          const buf = turf.buffer(turf.polygon([ring]), delta, { units: 'meters' });
+          const coords = buf?.geometry?.coordinates?.[0];
+          if (coords && coords.length >= 4) {
+            feat.latlngs = lngLatToLatLngs(coords.slice(0, -1));
+            renderAll();
+          }
+        } catch (_) {}
+      } else {
+        state.defaultRoadWidth = Math.max(3, Math.min(30, state.defaultRoadWidth + delta));
+        document.getElementById('widthDisplay').textContent = `${state.defaultRoadWidth}m`;
+        if (state.activeTool === 'curve_draw') renderCurvePreview();
+      }
+    }
+
+    /* ==================== INIT ==================== */
+    document.addEventListener('DOMContentLoaded', () => {
+      try {
+        document.getElementById('errorBannerClose').addEventListener('click', () => {
+          document.getElementById('errorBanner').classList.add('hidden');
+        });
+
+        const map = L.map('map', {
+          center: DEFAULT_CENTER,
+          zoom: DEFAULT_ZOOM,
+          maxZoom: 20,
+          zoomControl: false,
+          doubleClickZoom: false
+        });
+        state.map = map;
+
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+        // Base layers
+        const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 20,
+          maxNativeZoom: 19,
+          attribution: '© Esri, Maxar'
+        });
+        const labelsLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 20,
+          maxNativeZoom: 19
+        });
+        const hybridLayer = L.layerGroup([satLayer, labelsLayer]);
+        const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 20,
+          maxNativeZoom: 19,
+          attribution: '© OpenStreetMap'
+        });
+
+        state.baseLayers = { hybrid: hybridLayer, satellite: satLayer, street: streetLayer };
+        hybridLayer.addTo(map);
+
+        state.featureLayerGroup = L.layerGroup().addTo(map);
+        state.junctionLayerGroup = L.layerGroup().addTo(map);
+        state.previewLayerGroup = L.layerGroup().addTo(map);
+        state.editLayerGroup = L.layerGroup().addTo(map);
+
+        // Live coordinate pill
+        const coordPill = document.getElementById('coordPill');
+        const updatePill = (ll) => {
+          if (coordPill && ll && isFiniteNum(ll.lat) && isFiniteNum(ll.lng)) {
+            coordPill.textContent = `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)} | Z ${map.getZoom()}`;
+          }
+        };
+        map.on('mousemove', (e) => {
+          updatePill(e.latlng);
+          if (state.activeTool === 'curve_draw' && state.curvePoints.length > 0) {
+            const snapped = snapPointToExistingRoads([e.latlng.lat, e.latlng.lng], CURVE_SNAP_RADIUS_M);
+            renderCurvePreview(snapped);
+          } else if (state.activeTool === 'box' && state.boxPoints.length > 0) {
+            renderBoxPreview([e.latlng.lat, e.latlng.lng]);
+          }
+        });
+        map.on('zoomend moveend', () => updatePill(map.getCenter()));
+
+        // Map click handler
+        map.on('click', (e) => {
+          const lat = e.latlng.lat, lng = e.latlng.lng;
+          if (!isFiniteNum(lat) || !isFiniteNum(lng)) return;
+
+          if (state.activeTool === 'ai_trace') {
+            runAiTraceAt(lat, lng);
+          } else if (state.activeTool === 'road') {
+            runAiRoadAt(lat, lng);
+          } else if (state.activeTool === 'curve_draw') {
+            const snapped = snapPointToExistingRoads([lat, lng], CURVE_SNAP_RADIUS_M);
+            state.curvePoints.push(snapped);
+            renderCurvePreview();
+          } else if (state.activeTool === 'box') {
+            state.boxPoints.push([lat, lng]);
+            if (state.boxPoints.length === 3) {
+              const rect = computeRotatedBoxFrom3Clicks(state.boxPoints[0], state.boxPoints[1], state.boxPoints[2]);
+              state.boxPoints = [];
+              clearPreviews();
+              if (rect && rect.length >= 3) {
+                const feat = {
+                  id: state.nextId++,
+                  kind: 'polygon',
+                  name: `Box ${state.features.length + 1}`,
+                  latlngs: rect,
+                  visible: true,
+                  source: 'box'
+                };
+                state.features.push(feat);
+                state.selectedId = feat.id;
+                renderAll();
+                showToast(`Created ${feat.name} (${formatArea(featureAreaM2(rect))})`, 'emerald');
+              }
+            } else {
+              renderBoxPreview();
+            }
+          }
+        });
+
+        // Base switcher
+        document.querySelectorAll('.base-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const target = btn.dataset.base;
+            if (!state.baseLayers[target] || target === state.activeBase) return;
+            map.removeLayer(state.baseLayers[state.activeBase]);
+            state.baseLayers[target].addTo(map);
+            state.activeBase = target;
+            document.querySelectorAll('.base-btn').forEach(b => {
+              const active = b.dataset.base === target;
+              b.className = `base-btn px-2.5 sm:px-3 py-1.5 rounded-xl transition ${active ? 'bg-sky-500 text-white' : 'text-slate-300 hover:text-white'}`;
+            });
+          });
+        });
+
+        // Bottom dock tool buttons
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+          btn.addEventListener('click', () => setTool(btn.dataset.tool));
+        });
+
+        // Road mode buttons (synced between drawer & sub-bar)
+        document.querySelectorAll('.road-mode-btn').forEach(btn => {
+          btn.addEventListener('click', () => setRoadMode(btn.dataset.roadMode));
+        });
+
+        // Auto-Join checkboxes
+        document.getElementById('drawerAutoJoinChk').addEventListener('change', (e) => syncAutoJoin(e.target.checked));
+        document.getElementById('subAutoJoinChk').addEventListener('change', (e) => syncAutoJoin(e.target.checked));
+        document.getElementById('drawerJoinBtn').addEventListener('click', () => joinAndIntersectRoads(false));
+
+        // Width controls
+        document.getElementById('widthMinusBtn').addEventListener('click', () => adjustWidth(-1));
+        document.getElementById('widthPlusBtn').addEventListener('click', () => adjustWidth(1));
+
+        // Curve Draw controls
+        document.getElementById('curveSmoothChk').addEventListener('change', (e) => {
+          state.curveSmooth = !!e.target.checked;
+          renderCurvePreview();
+        });
+        document.getElementById('curveUndoBtn').addEventListener('click', () => {
+          state.curvePoints.pop();
+          renderCurvePreview();
+        });
+        document.getElementById('curveFinishBtn').addEventListener('click', finishCurveDraw);
+        document.getElementById('curveCancelBtn').addEventListener('click', () => {
+          state.curvePoints = [];
+          clearPreviews();
+          showToast('Curve Draw cancelled', 'amber', 1500);
+        });
+
+        // Quick-edit floating bar
+        document.getElementById('qeMinusBtn').addEventListener('click', () => adjustWidth(-1));
+        document.getElementById('qePlusBtn').addEventListener('click', () => adjustWidth(1));
+        document.getElementById('qeJoinBtn').addEventListener('click', () => joinAndIntersectRoads(false));
+        document.getElementById('qeDeleteBtn').addEventListener('click', () => {
+          if (!state.selectedId) return;
+          state.features = state.features.filter(f => f.id !== state.selectedId);
+          state.selectedId = null;
+          if (state.autoJoin) joinAndIntersectRoads(true);
+          else renderAll();
+        });
+
+        // Drawer open/close
+        const drawer = document.getElementById('drawer');
+        document.getElementById('drawerToggleBtn').addEventListener('click', () => drawer.classList.remove('-translate-x-full'));
+        document.getElementById('drawerCloseBtn').addEventListener('click', () => drawer.classList.add('-translate-x-full'));
+
+        // Clear All
+        document.getElementById('clearAllBtn').addEventListener('click', () => {
+          state.features = [];
+          state.junctionNodes = [];
+          state.selectedId = null;
+          state.curvePoints = [];
+          state.boxPoints = [];
+          clearPreviews();
+          renderAll();
+          showToast('Cleared all features', 'amber', 1800);
+        });
+
+        // Exports
+        document.getElementById('exportGeoJsonBtn').addEventListener('click', () => {
+          downloadTextFile('sattrace_export.geojson', JSON.stringify(buildGeoJson(), null, 2), 'application/geo+json');
+          showToast('Exported GeoJSON', 'emerald');
+        });
+        document.getElementById('exportKmlBtn').addEventListener('click', () => {
+          downloadTextFile('sattrace_export.kml', buildKml(), 'application/vnd.google-earth.kml+xml');
+          showToast('Exported KML', 'emerald');
+        });
+        document.getElementById('copyJsonBtn').addEventListener('click', () => {
+          copyToClipboardFallback(JSON.stringify(buildGeoJson(), null, 2));
+        });
+
+        // Nominatim Search
+        document.getElementById('searchForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const q = document.getElementById('searchInput').value.trim();
+          const box = document.getElementById('searchResults');
+          if (!q) return;
+
+          // Direct lat, lng support
+          const m = q.match(/^(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)$/);
+          if (m) {
+            const la = parseFloat(m[1]), ln = parseFloat(m[3]);
+            if (isValidLatLngPair([la, ln])) {
+              map.setView([la, ln], 18);
+              box.classList.add('hidden');
+              drawer.classList.add('-translate-x-full');
+              return;
+            }
+          }
+
+          box.innerHTML = '<div class="text-[11px] text-slate-400 px-2 py-1">Searching…</div>';
+          box.classList.remove('hidden');
+          try {
+            const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`);
+            const results = await resp.json();
+            if (!Array.isArray(results) || results.length === 0) {
+              box.innerHTML = '<div class="text-[11px] text-slate-400 px-2 py-1">No results found.</div>';
+              return;
+            }
+            box.innerHTML = '';
+            results.forEach(item => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-[11px] text-slate-200 truncate';
+              b.textContent = item.display_name;
+              b.addEventListener('click', () => {
+                const la = parseFloat(item.lat), ln = parseFloat(item.lon);
+                if (isValidLatLngPair([la, ln])) {
+                  map.setView([la, ln], 18);
+                  drawer.classList.add('-translate-x-full');
+                }
+              });
+              box.appendChild(b);
+            });
+          } catch (err) {
+            box.innerHTML = '<div class="text-[11px] text-rose-400 px-2 py-1">Search failed.</div>';
+          }
+        });
+
+        setTool('ai_trace');
+        renderAll();
+      } catch (err) {
+        showError(err && err.message ? err.message : String(err));
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
